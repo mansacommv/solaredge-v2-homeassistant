@@ -9,6 +9,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -49,6 +50,10 @@ class SolarEdgeSiteCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # so the storage telemetry call returned nothing for this site and was removed.
         try:
             overview_raw = await self.client.get(f"/sites/{self.site_id}/overview")
+        except config_entry_oauth2_flow.OAuth2TokenRequestError as err:
+            # Token refresh rejected: ask for re-authorization instead of
+            # logging an unexpected error on every poll.
+            raise ConfigEntryAuthFailed(str(err)) from err
         except SolarEdgeAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except SolarEdgeAccessError as err:

@@ -11,6 +11,8 @@ import json
 import time
 from typing import Any
 
+import aiohttp
+
 from homeassistant.components.application_credentials import (
     AuthorizationServer,
     ClientCredential,
@@ -52,6 +54,43 @@ class SolarEdgeOAuth2Implementation(config_entry_oauth2_flow.LocalOAuth2Implemen
         )
         token["expires_at"] = time.time() + token.get("expires_in", 7200)
         return token
+
+    async def _async_refresh_token(self, token: dict) -> dict:
+        """Refresh the access token with a standard OAuth2 refresh request.
+
+        The authorization-code exchange works with a JSON body, but the refresh
+        was rejected with invalid_client in that form. Try the standard form
+        encoded body with client credentials in the body first, then HTTP Basic
+        authentication. The first format SolarEdge accepts is used.
+        """
+        session = async_get_clientsession(self.hass)
+        base = {"grant_type": "refresh_token", "refresh_token": token["refresh_token"]}
+        attempts = [
+            ({**base, "client_id": self.client_id, "client_secret": self.client_secret}, None),
+            (base, aiohttp.BasicAuth(self.client_id, self.client_secret)),
+        ]
+        last_error = "no attempt made"
+        for data, auth in attempts:
+            resp = await session.post(
+                self.token_url,
+                data=data,
+                auth=auth,
+                headers={"Accept": "application/json"},
+                timeout=30,
+            )
+            body_text = await resp.text()
+            if resp.status < 400:
+                new_token = json.loads(body_text)
+                # Keep the current refresh token if SolarEdge does not return a new one.
+                new_token.setdefault("refresh_token", token["refresh_token"])
+                new_token["expires_at"] = time.time() + new_token.get("expires_in", 7200)
+                return {**token, **new_token}
+            last_error = f"HTTP {resp.status}: {body_text[:200]}"
+            if resp.status not in (400, 401):
+                break
+        raise config_entry_oauth2_flow.OAuth2TokenRequestError(
+            f"SolarEdge token refresh failed ({last_error})"
+        )
 
     async def _token_request(self, data: dict[str, Any]) -> dict[str, Any]:
         session = async_get_clientsession(self.hass)

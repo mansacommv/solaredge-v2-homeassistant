@@ -1,7 +1,7 @@
 {
   "domain": "solaredge_v2",
   "name": "SolarEdge V2",
-  "codeowners": [],
+  "codeowners": ["@mansacommv"],
   "config_flow": true,
   "dependencies": ["application_credentials", "http"],
   "documentation": "https://github.com/mansacommv/solaredge-v2-homeassistant",
